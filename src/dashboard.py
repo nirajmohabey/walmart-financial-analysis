@@ -5,6 +5,7 @@ Run from project root: streamlit run src/dashboard.py
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -26,7 +27,7 @@ def _outputs_exist() -> bool:
 def _run_pipeline() -> None:
     from src.pipeline import run_pipeline
 
-    run_pipeline()
+    run_pipeline(refresh=True)
 
 
 st.set_page_config(page_title="Peer financial rankings", layout="wide")
@@ -41,10 +42,14 @@ with col_a:
         st.success("Done.")
 with col_b:
     if not _outputs_exist():
-        st.warning("No outputs yet — run **Recompute pipeline** (network if cache empty).")
+        st.warning("No outputs yet — run **Recompute pipeline** (requires network access).")
 
 if not _outputs_exist():
     st.stop()
+
+summary_path = ROOT / "output" / "run_summary.json"
+stamp = json.loads(summary_path.read_text(encoding="utf-8")).get("fetched_at_utc") if summary_path.exists() else None
+st.caption(f"Data fetched at {stamp}" if stamp else "Historical snapshot. Original download time unknown.")
 
 rankings = pd.read_csv(ROOT / "output" / "rankings_latest.csv")
 panel = pd.read_csv(ROOT / "output" / "ratios_panel.csv")
@@ -65,6 +70,7 @@ display_cols = [
     for c in [
         "ticker",
         "health_rank",
+        "score_coverage_pct",
         "fiscal_year",
         "composite_score",
         "composite_score_raw",

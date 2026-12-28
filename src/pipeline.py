@@ -28,7 +28,7 @@ def _latest_by_ticker(df: pd.DataFrame) -> pd.DataFrame:
     return x.sort_values(["ticker", "fiscal_year"]).groupby("ticker", as_index=False).tail(1).set_index("ticker")
 
 
-def run_pipeline(config_path: str = "configs/default.yaml") -> dict[str, Any]:
+def run_pipeline(config_path: str = "configs/default.yaml", *, refresh: bool = False) -> dict[str, Any]:
     root = project_root()
     cfg = load_config(config_path)
 
@@ -47,6 +47,8 @@ def run_pipeline(config_path: str = "configs/default.yaml") -> dict[str, Any]:
         tickers=tickers,
         cache_dir=root / data_cfg["cache_dir"],
         use_cache=bool(data_cfg.get("use_cache", True)),
+        refresh=refresh,
+        max_age_hours=data_cfg.get("max_age_hours", 24),
         min_year=int(min_y) if min_y is not None else None,
         max_year=int(max_y) if max_y is not None else None,
     )
@@ -75,6 +77,9 @@ def run_pipeline(config_path: str = "configs/default.yaml") -> dict[str, Any]:
         "composite_weights": scoring_cfg["composite_weights"],
         "pillar_metrics": scoring_cfg["pillar_metrics"],
         "piotroski_blend": scoring_cfg.get("piotroski_blend"),
+        "fetched_at_utc": panel.attrs.get("fetched_at_utc"),
+        "max_age_hours": data_cfg.get("max_age_hours", 24),
+        "missing_policy": "Missing metrics contribute zero. Coverage reports the observed weight in percent.",
         "ranking": cfg["ranking"],
         "limitations": [
             "Market cap from yfinance is point-in-time at download; Altman X4 uses this value for all fiscal years shown — interpret historical Z-scores cautiously.",
@@ -87,6 +92,7 @@ def run_pipeline(config_path: str = "configs/default.yaml") -> dict[str, Any]:
     export_cols = [
         "ticker",
         "health_rank",
+        "score_coverage_pct",
         "fiscal_year",
         "composite_score",
         "composite_score_raw",
@@ -107,7 +113,8 @@ def run_pipeline(config_path: str = "configs/default.yaml") -> dict[str, Any]:
     summary_df = summary_df[[c for c in export_cols if c in summary_df.columns]]
     summary = {
         "n_companies": len(ranked),
-        "rankings": summary_df.to_dict(orient="records"),
+        "fetched_at_utc": panel.attrs.get("fetched_at_utc"),
+        "rankings": json.loads(summary_df.to_json(orient="records", double_precision=15)),
     }
     (out_dir / "run_summary.json").write_text(json.dumps(summary, indent=2, default=str), encoding="utf-8")
 

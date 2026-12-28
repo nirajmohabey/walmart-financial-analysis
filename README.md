@@ -2,7 +2,11 @@
 
 ## Results (default peer set: WMT, TGT, COST, AMZN, KR)
 
-Run `python main.py` to refresh; numbers move with **yfinance** data. Snapshot from the last successful pipeline run:
+The bundled example uses the saved statements from the April 12, 2026 repository snapshot. The original download time is unknown. New runs record the UTC download time in both JSON exports and the dashboard.
+
+Run `python main.py` to reuse a cache younger than `data.max_age_hours` (24 by default). Use `python main.py --refresh` or the dashboard recompute button for a fresh download. Set the age limit to zero to always fetch.
+
+Only finite ratios earn percentile points. Ties receive the average percentile. A missing input contributes zero at its configured weight. `score_coverage_pct` shows the observed share of the score by weight. Equal composites share a rank, so two first-place companies are followed by rank three.
 
 | Rank | Ticker | Composite | Raw composite | Profit | Liq | Lev | Eff | Piotroski F |
 |:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|

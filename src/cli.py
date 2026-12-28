@@ -17,13 +17,14 @@ def main() -> None:
         help="Path to YAML config (relative to project root)",
     )
     parser.add_argument("-v", "--verbose", action="store_true")
+    parser.add_argument("--refresh", action="store_true", help="Bypass the cached panel")
     args = parser.parse_args()
 
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
-    out = run_pipeline(args.config)
+    out = run_pipeline(args.config, refresh=args.refresh)
     root = project_root()
     print(f"Done. Outputs written under {out['output_dir']}")
     print(f"Project root: {root}")

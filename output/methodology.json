@@ -33,6 +33,9 @@
     }
   },
   "piotroski_blend": 0.25,
+  "fetched_at_utc": null,
+  "max_age_hours": 24,
+  "missing_policy": "Missing metrics contribute zero. Coverage reports the observed weight in percent.",
   "ranking": {
     "score_column": "composite_score"
   },

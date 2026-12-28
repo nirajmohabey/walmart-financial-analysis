@@ -10,12 +10,17 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import re
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
 import yfinance as yf
 
 logger = logging.getLogger(__name__)
@@ -212,29 +217,80 @@ def _cache_key(tickers: list[str], min_y: Any, max_y: Any) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
 
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _indexed_panel(rows: pd.DataFrame, tickers: list[str]) -> pd.DataFrame:
+    """Apply the same identity checks to downloaded and persisted statements."""
+    panel = rows.set_index(["ticker", "fiscal_year"]).sort_index()
+    if panel.empty or set(rows["ticker"]) != set(tickers) or rows["fiscal_year"].isna().any():
+        raise ValueError("Incomplete ticker/year data")
+    if panel.index.duplicated().any():
+        dup = panel.index[panel.index.duplicated()].tolist()
+        raise ValueError(f"Duplicate ticker/year rows: {dup[:5]}")
+    return panel
+
+
+def _read_fresh_panel(path: Path, tickers: list[str], max_age_hours: float) -> pd.DataFrame | None:
+    try:
+        table = pq.read_table(path)
+        metadata = table.schema.metadata or {}
+        timestamp = metadata[b"fetched_at_utc"].decode("ascii")
+        fetched = datetime.fromisoformat(timestamp)
+        if fetched.utcoffset() != timedelta(0):
+            raise ValueError("Missing UTC offset")
+        age_hours = (_utc_now() - fetched).total_seconds() / 3600
+        if not 0 <= age_hours < max_age_hours:
+            return None
+        panel = _indexed_panel(table.to_pandas(), tickers)
+        panel.attrs["fetched_at_utc"] = timestamp
+        return panel
+    except (OSError, ValueError, KeyError, TypeError, pa.ArrowException) as exc:
+        logger.warning("Ignoring invalid statement cache %s: %s", path, exc)
+        return None
+
+
+def _save_panel(panel: pd.DataFrame, path: Path) -> None:
+    # Keep vintage and statements in one file, even on pandas versions that drop attrs.
+    table = pa.Table.from_pandas(panel.reset_index(), preserve_index=False)
+    metadata = dict(table.schema.metadata or {})
+    metadata[b"fetched_at_utc"] = panel.attrs["fetched_at_utc"].encode("ascii")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=path.parent) as staging:
+        temporary = Path(staging) / path.name
+        pq.write_table(table.replace_schema_metadata(metadata), temporary)
+        temporary.replace(path)
+
+
 def load_multi_company_panel(
     tickers: list[str],
     cache_dir: Path,
     use_cache: bool,
     min_year: int | None = None,
     max_year: int | None = None,
+    max_age_hours: float = 24,
+    refresh: bool = False,
 ) -> pd.DataFrame:
-    """
-    Concatenate per-ticker panels. Validate non-empty overlap.
-    """
-    cache_dir = Path(cache_dir)
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    key = _cache_key([t.upper() for t in tickers], min_year, max_year)
-    cache_path = cache_dir / f"panel_{key}.parquet"
-
-    if use_cache and cache_path.exists():
-        logger.info("Loading panel from cache %s", cache_path)
-        cached = pd.read_parquet(cache_path)
-        return cached.set_index(["ticker", "fiscal_year"]).sort_index()
+    """Reuse a UTC-stamped panel until expiry. Refresh skips reads but still updates the cache."""
+    if (
+        isinstance(max_age_hours, bool)
+        or not isinstance(max_age_hours, (int, float))
+        or not math.isfinite(max_age_hours)
+        or max_age_hours < 0
+    ):
+        raise ValueError("max_age_hours must be a finite, non-negative number")
+    tickers = [ticker.strip().upper() for ticker in tickers]
+    key = _cache_key(tickers, min_year, max_year)
+    cache_path = Path(cache_dir) / f"panel_{key}.parquet"
+    if use_cache and not refresh and max_age_hours and cache_path.is_file():
+        cached = _read_fresh_panel(cache_path, tickers, max_age_hours)
+        if cached is not None:
+            logger.info("Loading panel from cache %s", cache_path)
+            return cached
 
     parts = []
-    for raw in tickers:
-        t = raw.strip().upper()
+    for t in tickers:
         logger.info("Downloading statements for %s", t)
         df = load_ticker_statements(t, min_year=min_year, max_year=max_year)
         if df.empty:
@@ -242,16 +298,10 @@ def load_multi_company_panel(
             raise ValueError(f"No financial statement data returned for {t}. Check ticker symbol.")
         parts.append(df)
 
-    panel = pd.concat(parts, ignore_index=True)
-    panel = panel.set_index(["ticker", "fiscal_year"]).sort_index()
-
-    # Integrity checks
-    if panel.index.duplicated().any():
-        dup = panel.index[panel.index.duplicated()].tolist()
-        raise ValueError(f"Duplicate ticker/year rows: {dup[:5]}")
-
+    panel = _indexed_panel(pd.concat(parts, ignore_index=True), tickers)
+    panel.attrs["fetched_at_utc"] = _utc_now().isoformat()
     if use_cache:
-        panel.reset_index().to_parquet(cache_path, index=False)
+        _save_panel(panel, cache_path)
 
     return panel
 
