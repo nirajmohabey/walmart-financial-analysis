@@ -6,7 +6,7 @@ The bundled example uses the saved statements from the April 12, 2026 repository
 
 Run `python main.py` to reuse a cache younger than `data.max_age_hours` (24 by default). Use `python main.py --refresh` or the dashboard recompute button for a fresh download. Set the age limit to zero to always fetch.
 
-Only finite ratios earn percentile points. Ties receive the average percentile. A missing input contributes zero at its configured weight. `score_coverage_pct` shows the observed share of the score by weight. Equal composites share a rank, so two first-place companies are followed by rank three.
+Only finite ratios earn percentile points. Ties receive the average percentile. A missing input contributes zero at its configured weight. Return on equity and debt to equity count as missing when equity is zero or negative, because the sign flips and a heavily indebted loss-maker would otherwise look strong. `score_coverage_pct` shows the observed share of the score by weight. Equal composites share a rank, so two first-place companies are followed by rank three.
 
 | Rank | Ticker | Composite | Raw composite | Profit | Liq | Lev | Eff | Piotroski F |
 |:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
