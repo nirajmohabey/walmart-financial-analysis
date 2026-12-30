@@ -103,7 +103,9 @@ def compute_ratio_panel(panel: pd.DataFrame) -> pd.DataFrame:
             inv_avg = _avg(inv, inv_prev)
             rec["inventory_turnover"] = _safe_div(cogs, inv_avg)
 
-            # Interest coverage = EBIT / |interest expense|
+            # Interest coverage = EBIT / |interest expense|. A company without debt has no interest to
+            # cover, which is the best case and not a missing value, so the flag lets the score say so.
+            rec["no_debt"] = bool(td == 0 and (np.isnan(ie) or ie == 0))
             if ie is not None and not np.isnan(ie) and float(ie) != 0:
                 rec["interest_coverage"] = _safe_div(oi, abs(float(ie)))
             else:

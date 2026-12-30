@@ -20,7 +20,11 @@ def _observations(df: pd.DataFrame, metric: str) -> pd.Series:
     if metric not in df:
         return pd.Series(np.nan, index=df.index)
     values = pd.to_numeric(df[metric], errors="coerce").astype(float)
-    return values.where(np.isfinite(values))
+    values = values.where(np.isfinite(values))
+    if metric == "interest_coverage" and "no_debt" in df:
+        # No interest to pay beats any finite coverage. Debt-free peers share the top rank.
+        values = values.mask(df["no_debt"].fillna(False).astype(bool), np.inf)
+    return values
 
 
 def compute_composite_scores(
@@ -30,6 +34,7 @@ def compute_composite_scores(
     """Rank each ratio among finite peer observations, averaging tied ranks.
 
     Lower debt-to-equity earns more points. Other ratios favor higher values.
+    A company without debt ranks at the top of interest coverage (``no_debt``).
     Missing inputs contribute zero points without redistributing their weights.
     ``score_coverage_pct`` reports the share of configured weight supported by
     observed inputs, including the Piotroski blend.
