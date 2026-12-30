@@ -106,3 +106,23 @@ def test_missing_f_score_does_not_replace_a_low_score_with_high_pillars():
     pd.testing.assert_series_equal(absent["composite_score"], zero["composite_score"])
     assert absent["piotroski_score_0_100"].isna().all()
     assert (absent["score_coverage_pct"] == 75).all()
+
+
+def test_debt_free_company_leads_interest_coverage():
+    from features.ratios import compute_ratio_panel
+
+    def company(ticker, debt, interest):
+        return {"ticker": ticker, "fiscal_year": 2023, "total_debt": debt, "interest_expense": interest,
+                "operating_income": 30.0, "shareholders_equity": 100.0, "total_assets": 200.0}
+
+    panel = pd.DataFrame([
+        company("NONE", 0.0, np.nan), company("ZERO", 0.0, 0.0), company("SOME", 50.0, 3.0),
+        company("MORE", 90.0, 10.0), company("LOST", 90.0, np.nan),
+    ]).set_index(["ticker", "fiscal_year"])
+    ratios = compute_ratio_panel(panel)
+    assert ratios["interest_coverage"].droplevel(1).loc[["NONE", "ZERO", "LOST"]].isna().all()
+    cfg = {"composite_weights": {"leverage": 1}, "piotroski_blend": 0,
+           "pillar_metrics": {"leverage": {"interest_coverage": 1}}}
+    scores = compute_composite_scores(ratios, cfg).droplevel(1)
+    assert scores["score_leverage"].to_dict() == {"NONE": 87.5, "ZERO": 87.5, "SOME": 50.0, "MORE": 25.0, "LOST": 0.0}
+    assert scores.loc["NONE", "score_coverage_pct"] == 100 and scores.loc["LOST", "score_coverage_pct"] == 0

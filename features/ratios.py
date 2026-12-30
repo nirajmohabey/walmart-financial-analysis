@@ -65,6 +65,9 @@ def compute_ratio_panel(panel: pd.DataFrame) -> pd.DataFrame:
             td = r.get("total_debt", np.nan)
             tl = r.get("total_liabilities", np.nan)
             eq = r.get("shareholders_equity", np.nan)
+            # With zero or negative equity these ratios flip sign: heavy debt looks like none and a
+            # loss looks like a strong return. Treat them as missing, which scores zero.
+            positive_eq = eq if not np.isnan(eq) and eq > 0 else np.nan
             re = r.get("retained_earnings", np.nan)
             rev = r.get("revenue", np.nan)
             ni = r.get("net_income", np.nan)
@@ -84,13 +87,13 @@ def compute_ratio_panel(panel: pd.DataFrame) -> pd.DataFrame:
                 "current_ratio": _safe_div(tca, tcl),
                 "quick_ratio": _safe_div(tca - inv if not np.isnan(inv) else np.nan, tcl),
                 "cash_ratio": _safe_div(cash, tcl),
-                "debt_to_equity": _safe_div(td, eq),
+                "debt_to_equity": _safe_div(td, positive_eq),
                 "debt_to_assets": _safe_div(td, ta),
-                "equity_multiplier": _safe_div(ta, eq),
+                "equity_multiplier": _safe_div(ta, positive_eq),
                 "gross_margin": _safe_div(rev - cogs, rev) if not np.isnan(cogs) else np.nan,
                 "net_profit_margin": _safe_div(ni, rev),
                 "roa": _safe_div(ni, ta),
-                "roe": _safe_div(ni, eq),
+                "roe": _safe_div(ni, positive_eq),
                 "asset_turnover": _safe_div(rev, ta),
                 "operating_cf_margin": _safe_div(ocf, rev),
             }
@@ -100,7 +103,9 @@ def compute_ratio_panel(panel: pd.DataFrame) -> pd.DataFrame:
             inv_avg = _avg(inv, inv_prev)
             rec["inventory_turnover"] = _safe_div(cogs, inv_avg)
 
-            # Interest coverage = EBIT / |interest expense|
+            # Interest coverage = EBIT / |interest expense|. A company without debt has no interest to
+            # cover, which is the best case and not a missing value, so the flag lets the score say so.
+            rec["no_debt"] = bool(td == 0 and (np.isnan(ie) or ie == 0))
             if ie is not None and not np.isnan(ie) and float(ie) != 0:
                 rec["interest_coverage"] = _safe_div(oi, abs(float(ie)))
             else:
